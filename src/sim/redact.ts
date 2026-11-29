@@ -17,7 +17,9 @@ import { getEmpireView } from './view';
  * - Rival fleets out of sight are removed; those in sight keep their ships but
  *   not their destination, order or stance.
  * - Rival empires keep their faction but lose research, pools, knowledge, and
- *   their home system unless this empire has found it.
+ *   their home system unless this empire has found it. A rival with an offer
+ *   waiting for this empire keeps the record that it found one of this empire's
+ *   systems, so the offer can be accepted (see `keepContact`).
  * - The seed, the RNG state and other players' AI memory are blanked.
  *
  * Commands that are legal on the redacted state are legal on the real one.
@@ -92,6 +94,7 @@ export function redactFor(state: GameState, empireId: EmpireId, content: Content
     rival.intelPool = 0;
     rival.credits = 0;
     rival.knownSystems = {};
+    if (state.offers.some((o) => o.from === id && o.to === empireId)) keepContact(state, known, empireId, id);
     rival.lastWarTurn = 0;
     rival.intelSplit = 0;
     rival.revealedUntil = {};
@@ -119,6 +122,17 @@ export function redactFor(state: GameState, empireId: EmpireId, content: Content
 }
 
 /**
+ * Two empires have met if either has found the other (`hasMet`). If only the
+ * rival did the finding, blanking what it knows would lose that, so one record
+ * of a system of this empire's that it found is put back. Mutates `known`.
+ */
+function keepContact(state: GameState, known: GameState, empireId: EmpireId, rival: EmpireId): void {
+  const theirs = state.empires[rival].knownSystems;
+  const found = sortedKeys(theirs).find((system) => theirs[system] === empireId);
+  if (found) known.empires[rival].knownSystems = { [found]: empireId } as Record<SystemId, EmpireId>;
+}
+
+/**
  * Where the id counter of a player's own copy of the game starts. Fleets, ships
  * and offers they create while planning get ids from here up, which never match
  * a real one; the server translates them when the orders are resolved.
@@ -130,18 +144,12 @@ export const PROVISIONAL_ID = 1_000_000_000;
  * `redactFor`, with two differences.
  * - The id counter starts at PROVISIONAL_ID, so it says nothing about what
  *   rivals have built.
- * - A rival that has found one of this empire's systems keeps a record of one,
- *   so the two count as having met (`hasMet`) here as they do on the real state
- *   and an offer from that rival can be answered.
+ * - Contact is kept with every rival that has found this empire, offer or not,
+ *   so the screens offer what the real game would allow.
  */
 export function clientStateFor(state: GameState, empireId: EmpireId, content: Content): GameState {
   const view = redactFor(state, empireId, content);
   view.nextId = PROVISIONAL_ID;
-  for (const id of sortedKeys(state.empires)) {
-    if (id === empireId) continue;
-    const theirs = state.empires[id].knownSystems;
-    const found = sortedKeys(theirs).find((system) => theirs[system] === empireId);
-    if (found) view.empires[id].knownSystems = { [found]: empireId } as Record<SystemId, EmpireId>;
-  }
+  for (const id of sortedKeys(state.empires)) if (id !== empireId) keepContact(state, view, empireId, id);
   return view;
 }

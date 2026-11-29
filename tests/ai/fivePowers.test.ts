@@ -14,7 +14,10 @@ const all = sortedKeys(content.factions);
  */
 describe('a five-power game', () => {
   it('runs headless for 200 turns with every power growing and using its own content', () => {
-    const state = runGame({ content, seed: 10, turns: 200, preset: 'medium', factions: all });
+    // A seed whose game lasts the 200 turns: one ended early by domination can leave a
+    // power still short of its own building.
+    const state = runGame({ content, seed: 11, turns: 200, preset: 'medium', factions: all });
+    expect(state.turn).toBe(201);
     const empires = sortedKeys(state.empires);
     expect(empires).toHaveLength(5);
     for (const id of empires) {

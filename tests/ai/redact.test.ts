@@ -92,6 +92,31 @@ describe('redacted state', () => {
   });
 });
 
+describe('contact survives redaction', () => {
+  it('lets an empire accept an offer from a rival that found it, though it has not found the rival', () => {
+    const { state, content } = newGame(5);
+    state.empires[ALPHA].knownSystems[homeOf(state, BETA).id] = BETA;
+    const offered = submitCommand(state, { type: 'proposeTreaty', empire: ALPHA, to: BETA, treaty: 'openBorders' }, content);
+    if (!offered.ok) throw new Error(offered.error.message);
+    const known = redactFor(offered.value, BETA, content);
+    const answer = { type: 'answerOffer', empire: BETA, offer: known.offers[0].id, accept: true } as const;
+    expect(submitCommand(known, answer, content).ok).toBe(true);
+    expect(known.empires[ALPHA].homeSystem).toBe('');
+  });
+
+  it('keeps no more of the rival’s knowledge than that contact, and only while an offer waits', () => {
+    const { state, content } = newGame(5);
+    const mine = homeOf(state, BETA).id;
+    const elsewhere = unknownTo(state, BETA).id;
+    state.empires[ALPHA].knownSystems[mine] = BETA;
+    state.empires[ALPHA].knownSystems[elsewhere] = null;
+    expect(redactFor(state, BETA, content).empires[ALPHA].knownSystems).toEqual({});
+    const offered = submitCommand(state, { type: 'proposeTreaty', empire: ALPHA, to: BETA, treaty: 'openBorders' }, content);
+    if (!offered.ok) throw new Error(offered.error.message);
+    expect(redactFor(offered.value, BETA, content).empires[ALPHA].knownSystems).toEqual({ [mine]: BETA });
+  });
+});
+
 describe('the AI cannot cheat', () => {
   /** Changes only things Alpha cannot see. */
   function alterHidden(state: GameState, content: ReturnType<typeof newGame>['content']): void {
