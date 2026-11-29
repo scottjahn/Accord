@@ -14,7 +14,8 @@ import { getEmpireView } from './view';
  *   but lose their name and planets.
  * - A rival colony in sight keeps its owner and population only; one out of
  *   sight is removed (the last owner seen stays in the empire's knownSystems).
- * - Rival fleets out of sight are removed.
+ * - Rival fleets out of sight are removed; those in sight keep their ships but
+ *   not their destination, order or stance.
  * - Rival empires keep their faction but lose research, pools, knowledge, and
  *   their home system unless this empire has found it.
  * - The seed, the RNG state and other players' AI memory are blanked.
@@ -72,7 +73,15 @@ export function redactFor(state: GameState, empireId: EmpireId, content: Content
   for (const id of sortedKeys(known.fleets)) {
     const fleet = known.fleets[id];
     // Out of sight, or cloaked: either way this empire does not know it is there.
-    if (fleet.owner !== empireId && !shown.has(id)) delete known.fleets[id];
+    if (fleet.owner === empireId) continue;
+    if (!shown.has(id)) {
+      delete known.fleets[id];
+      continue;
+    }
+    // Ships can be seen; what they have been told to do cannot.
+    fleet.destination = null;
+    fleet.order = 'none';
+    fleet.stance = 'engage';
   }
 
   const mine = state.empires[empireId].knownSystems;
@@ -107,4 +116,32 @@ export function redactFor(state: GameState, empireId: EmpireId, content: Content
   known.opinions = opinions;
 
   return known;
+}
+
+/**
+ * Where the id counter of a player's own copy of the game starts. Fleets, ships
+ * and offers they create while planning get ids from here up, which never match
+ * a real one; the server translates them when the orders are resolved.
+ */
+export const PROVISIONAL_ID = 1_000_000_000;
+
+/**
+ * The state sent to a human player in a multiplayer game, to plan their turn on:
+ * `redactFor`, with two differences.
+ * - The id counter starts at PROVISIONAL_ID, so it says nothing about what
+ *   rivals have built.
+ * - A rival that has found one of this empire's systems keeps a record of one,
+ *   so the two count as having met (`hasMet`) here as they do on the real state
+ *   and an offer from that rival can be answered.
+ */
+export function clientStateFor(state: GameState, empireId: EmpireId, content: Content): GameState {
+  const view = redactFor(state, empireId, content);
+  view.nextId = PROVISIONAL_ID;
+  for (const id of sortedKeys(state.empires)) {
+    if (id === empireId) continue;
+    const theirs = state.empires[id].knownSystems;
+    const found = sortedKeys(theirs).find((system) => theirs[system] === empireId);
+    if (found) view.empires[id].knownSystems = { [found]: empireId } as Record<SystemId, EmpireId>;
+  }
+  return view;
 }
