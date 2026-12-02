@@ -7,19 +7,34 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { MatchView, OrdersRequest, SeatGrant } from '../src/game/online/protocol';
 import { createApp, type AppOptions } from '../src/server/app';
-import { createMatch, joinMatch, startMatch, submitOrders, viewFor, type Match } from '../src/server/match';
+import { createMatch, joinMatch, lobbyInfo, startMatch, submitOrders, viewFor, type Match } from '../src/server/match';
 import { generateVapidKeys, isPushEndpoint, vapidHeader } from '../src/server/push';
 import { Store } from '../src/server/store';
-import { PROVISIONAL_ID, checkInvariants, type Command, type Content, type EmpireId } from '../src/sim';
-import { addFleet, fixtureContent, homeOf } from './fixture';
+import { PROVISIONAL_ID, checkInvariants, validateContent, type Command, type Content, type EmpireId } from '../src/sim';
+import { addFleet, fixtureContent, homeOf, rawFixture } from './fixture';
 
-const SETTINGS = { preset: 'tiny', difficulty: 'normal', aiOpponents: 0 };
+const SETTINGS = { preset: 'tiny', difficulty: 'normal' };
+const NO_COMPUTERS = { computers: [] };
+
+/** The fixture with four powers instead of two. */
+function fourPowers(): Content {
+  const raw = structuredClone(rawFixture);
+  raw.factions.push(
+    { ...raw.factions[0], id: 'gamma', name: 'Gamma', color: '#44cc66' },
+    { ...raw.factions[0], id: 'delta', name: 'Delta', color: '#cc44cc' },
+  );
+  const personalities = raw.ai.personalities as Record<string, unknown>;
+  personalities.gamma = personalities.delta = personalities.alpha;
+  const result = validateContent(raw);
+  if (!result.ok) throw new Error(result.error.join('\n'));
+  return result.value;
+}
 
 /** A started game between two players. */
 function versus(content: Content = fixtureContent()) {
   const match = createMatch(content, 'ABCDEF', { name: 'Ann', faction: 'alpha', keyHash: 'a' }, SETTINGS);
   joinMatch(match, content, { name: 'Bo', faction: 'beta', keyHash: 'b' });
-  startMatch(match, content, 0, 5);
+  startMatch(match, content, 0, 5, NO_COMPUTERS);
   const empire = (seat: number): EmpireId => match.seats[seat].empire!;
   const end = (seat: number, commands: Command[] = [], autoTurns = 1) =>
     submitOrders(match, content, seat, { turn: match.state!.turn, commands, ready: true, autoTurns });
@@ -38,15 +53,58 @@ describe('a multiplayer match', () => {
     const content = fixtureContent();
     const match = createMatch(content, 'ABCDEF', { name: '  Ann  ', faction: 'alpha', keyHash: 'a' }, SETTINGS);
     expect(match.seats[0].name).toBe('Ann');
-    expect(() => startMatch(match, content, 0, 1)).toThrow('join');
+    expect(() => startMatch(match, content, 0, 1, NO_COMPUTERS)).toThrow('join');
     expect(() => joinMatch(match, content, { name: 'Bo', faction: 'alpha', keyHash: 'b' })).toThrow('taken');
     joinMatch(match, content, { name: 'Bo', faction: 'beta', keyHash: 'b' });
     expect(() => joinMatch(match, content, { name: 'Cy', faction: 'beta', keyHash: 'c' })).toThrow('full');
-    expect(() => startMatch(match, content, 1, 1)).toThrow('Only');
-    startMatch(match, content, 0, 1);
+    expect(() => startMatch(match, content, 1, 1, NO_COMPUTERS)).toThrow('Only');
+    startMatch(match, content, 0, 1, NO_COMPUTERS);
     expect(match.seats.map((s) => match.state!.empires[s.empire!].faction)).toEqual(['alpha', 'beta']);
     expect(match.seats.every((s) => match.state!.empires[s.empire!].controller === 'human')).toBe(true);
     expect(checkInvariants(match.state!, content)).toEqual([]);
+  });
+
+  it('takes a player for every power, then the host gives the computer the ones it chooses', () => {
+    const content = fourPowers();
+    const match = createMatch(content, 'ABCDEF', { name: 'Ann', faction: 'alpha', keyHash: 'a' }, SETTINGS);
+    joinMatch(match, content, { name: 'Bo', faction: 'beta', keyHash: 'b' });
+    joinMatch(match, content, { name: 'Cy', faction: 'gamma', keyHash: 'c' });
+    // Asking for a power a player holds, or one twice, is refused.
+    expect(() => startMatch(match, content, 0, 1, { computers: ['beta'] })).toThrow('Beta has a player now');
+    expect(() => startMatch(match, content, 0, 1, { computers: ['delta', 'delta'] })).toThrow('Choose');
+    expect(() => startMatch(match, content, 0, 1, { computers: 'delta' } as never)).toThrow('Choose');
+    expect(match.state).toBeNull();
+
+    startMatch(match, content, 0, 1, { computers: ['delta'] });
+    const empires = Object.values(match.state!.empires);
+    expect(empires.map((e) => [e.faction, e.controller]).sort()).toEqual([
+      ['alpha', 'human'],
+      ['beta', 'human'],
+      ['delta', 'ai'],
+      ['gamma', 'human'],
+    ]);
+    expect(checkInvariants(match.state!, content)).toEqual([]);
+  });
+
+  it('leaves out the powers no one took when the host does not give them to the computer', () => {
+    const content = fourPowers();
+    const match = createMatch(content, 'ABCDEF', { name: 'Ann', faction: 'alpha', keyHash: 'a' }, SETTINGS);
+    joinMatch(match, content, { name: 'Bo', faction: 'delta', keyHash: 'b' });
+    startMatch(match, content, 0, 1, { computers: ['gamma'] });
+    expect(Object.values(match.state!.empires).map((e) => e.faction).sort()).toEqual(['alpha', 'delta', 'gamma']);
+  });
+
+  it('is full only once every power has a player', () => {
+    const content = fourPowers();
+    const match = createMatch(content, 'ABCDEF', { name: 'Ann', faction: 'alpha', keyHash: 'a' }, SETTINGS);
+    for (const [name, faction] of [['Bo', 'beta'], ['Cy', 'gamma'], ['Di', 'delta']]) {
+      expect(lobbyInfo(match, content).full).toBe(false);
+      joinMatch(match, content, { name, faction, keyHash: name });
+    }
+    expect(lobbyInfo(match, content).full).toBe(true);
+    expect(() => joinMatch(match, content, { name: 'Ed', faction: 'alpha', keyHash: 'e' })).toThrow('full');
+    startMatch(match, content, 0, 1, NO_COMPUTERS);
+    expect(Object.values(match.state!.empires).every((e) => e.controller === 'human')).toBe(true);
   });
 
   it.each([
@@ -54,7 +112,6 @@ describe('a multiplayer match', () => {
     ['an unknown power', { name: 'Ann', faction: 'constructor' }, SETTINGS],
     ['an unknown galaxy', { name: 'Ann', faction: 'alpha' }, { ...SETTINGS, preset: 'toString' }],
     ['an unknown difficulty', { name: 'Ann', faction: 'alpha' }, { ...SETTINGS, difficulty: 'nightmare' }],
-    ['too many opponents', { name: 'Ann', faction: 'alpha' }, { ...SETTINGS, aiOpponents: 4 }],
   ])('refuses %s', (_, player, settings) => {
     expect(() => createMatch(fixtureContent(), 'ABCDEF', { ...player, keyHash: 'a' }, settings)).toThrow();
   });
@@ -218,6 +275,21 @@ describe('the server', () => {
     for (const cleanup of cleanups.splice(0)) cleanup();
   });
 
+  it('loads a lobby saved when the number of computer powers was fixed up front, and starts it the new way', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'accord-'));
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+    const content = fixtureContent();
+    const old = createMatch(content, 'ABCDEF', { name: 'Ann', faction: 'alpha', keyHash: 'a' }, SETTINGS);
+    joinMatch(old, content, { name: 'Bo', faction: 'beta', keyHash: 'b' });
+    mkdirSync(join(dir, 'matches'));
+    writeFileSync(join(dir, 'matches', 'ABCDEF.json'), JSON.stringify({ ...old, settings: { ...old.settings, aiOpponents: 1 } }));
+
+    const match = new Store(dir).matches.get('ABCDEF')!;
+    expect(match.settings).toEqual(SETTINGS);
+    startMatch(match, content, 0, 1, NO_COMPUTERS);
+    expect(Object.keys(match.state!.empires)).toHaveLength(2);
+  });
+
   async function serve(options: Partial<AppOptions> = {}) {
     const dir = mkdtempSync(join(tmpdir(), 'accord-'));
     const pages = join(dir, 'pages');
@@ -266,7 +338,7 @@ describe('the server', () => {
     expect((await call('GET', `/api/games/${ann.code}`)).body).toMatchObject({ started: false, players: [{ name: 'Ann' }] });
     const bo = (await call<SeatGrant>('POST', `/api/games/${ann.code}/join`, { name: 'Bo', faction: 'beta' })).body;
     expect(pushed).toEqual([endpoint]);
-    const started = (await call<MatchView>('POST', `/api/games/${ann.code}/start`, {}, ann.token)).body;
+    const started = (await call<MatchView>('POST', `/api/games/${ann.code}/start`, NO_COMPUTERS, ann.token)).body;
     expect(started.state!.turn).toBe(1);
 
     const orders = { turn: 1, commands: [], ready: true, autoTurns: 1 };
@@ -288,7 +360,7 @@ describe('the server', () => {
     const endpoint = 'https://fcm.googleapis.com/fcm/send/old';
     await call('PUT', `/api/games/${ann.code}/push`, { endpoint }, ann.token);
     const bo = (await call<SeatGrant>('POST', `/api/games/${ann.code}/join`, { name: 'Bo', faction: 'beta' })).body;
-    await call('POST', `/api/games/${ann.code}/start`, {}, ann.token);
+    await call('POST', `/api/games/${ann.code}/start`, NO_COMPUTERS, ann.token);
     const orders = { turn: 1, commands: [], ready: true, autoTurns: 1 };
     await call('PUT', `/api/games/${ann.code}/orders`, orders, ann.token);
     await call('PUT', `/api/games/${ann.code}/orders`, orders, bo.token);

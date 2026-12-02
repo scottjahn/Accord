@@ -4,7 +4,7 @@
  * Matches are plain JSON and are changed in place.
  */
 import { MAX_ORDERS, resolveOrders } from '../game/orders';
-import { MAX_AUTO_TURNS, MAX_NAME, type ApiError, type LobbyInfo, type MatchSettings, type MatchView, type OrdersRequest } from '../game/online/protocol';
+import { MAX_AUTO_TURNS, MAX_NAME, type ApiError, type LobbyInfo, type MatchSettings, type MatchView, type OrdersRequest, type StartRequest } from '../game/online/protocol';
 import { eventsFor } from '../game/report';
 import { idleKeys, turnNeedsPlayer } from '../game/skip';
 import {
@@ -95,33 +95,28 @@ export function createMatch(
   content: Content,
   code: string,
   host: { name: unknown; faction: unknown; keyHash: string },
-  settings: { preset: unknown; difficulty: unknown; aiOpponents: unknown },
+  settings: { preset: unknown; difficulty: unknown },
 ): Match {
   const player = checkPlayer(content, host.name, host.faction);
-  const { preset, difficulty, aiOpponents } = settings;
+  const { preset, difficulty } = settings;
   if (typeof preset !== 'string' || !Object.hasOwn(content.galaxyPresets, preset)) throw new MatchError('badSettings', 'Choose a galaxy');
   if (!DIFFICULTIES.includes(difficulty as (typeof DIFFICULTIES)[number])) throw new MatchError('badSettings', 'Choose a difficulty');
-  // One power is the host's and one is left for at least one other player.
-  const most = sortedKeys(content.factions).length - 2;
-  if (!Number.isInteger(aiOpponents) || (aiOpponents as number) < 0 || (aiOpponents as number) > most) {
-    throw new MatchError('badSettings', `Choose between 0 and ${most} computer opponents`);
-  }
   return {
     format: 1,
     code,
     version: 1,
-    settings: { preset, difficulty: difficulty as MatchSettings['difficulty'], aiOpponents: aiOpponents as number },
+    settings: { preset, difficulty: difficulty as MatchSettings['difficulty'] },
     seats: [newSeat(player.name, player.faction, host.keyHash)],
     state: null,
   };
 }
 
-/** Seats left for players once the computer has its powers. */
-const seatLimit = (match: Match, content: Content): number => sortedKeys(content.factions).length - match.settings.aiOpponents;
+/** Every power can be a player's; the computer only takes what is left when the game starts. */
+const isFull = (match: Match, content: Content): boolean => match.seats.length >= sortedKeys(content.factions).length;
 
 export function joinMatch(match: Match, content: Content, player: { name: unknown; faction: unknown; keyHash: string }): number {
   if (match.state) throw new MatchError('started', 'That game has already started', 409);
-  if (match.seats.length >= seatLimit(match, content)) throw new MatchError('full', 'That game is full', 409);
+  if (isFull(match, content)) throw new MatchError('full', 'That game is full', 409);
   const { name, faction } = checkPlayer(content, player.name, player.faction);
   if (match.seats.some((s) => s.faction === faction)) throw new MatchError('taken', `${content.factions[faction as FactionId].name} is already taken`, 409);
   match.seats.push(newSeat(name, faction, player.keyHash));
@@ -129,15 +124,28 @@ export function joinMatch(match: Match, content: Content, player: { name: unknow
   return match.seats.length - 1;
 }
 
-/** Creates the galaxy. Only the host may, once someone else has joined. */
-export function startMatch(match: Match, content: Content, seat: number, seed: number): void {
+/**
+ * Creates the galaxy. Only the host may, once someone else has joined. The
+ * computer plays the powers listed in `request.computers`; any other power no
+ * player took is left out of the game.
+ */
+export function startMatch(match: Match, content: Content, seat: number, seed: number, request: StartRequest): void {
   if (match.state) throw new MatchError('started', 'The game has already started', 409);
   if (seat !== 0) throw new MatchError('notHost', 'Only the player who made the game can start it', 403);
   if (match.seats.length < 2) throw new MatchError('alone', 'Wait for someone to join first', 409);
 
   const taken = new Set(match.seats.map((s) => s.faction));
+  const asked = Array.isArray(request?.computers) ? request.computers : null;
   const free = sortedKeys(content.factions).filter((id) => !taken.has(id));
-  const computers = Array.from({ length: Math.min(match.settings.aiOpponents, free.length) }, (_, i) => free[(seed + i) % free.length]);
+  if (!asked || asked.some((id) => typeof id !== 'string') || new Set(asked).size !== asked.length) {
+    throw new MatchError('badStart', 'Choose which powers the computer plays');
+  }
+  const stray = asked.find((id) => !free.includes(id as FactionId));
+  if (stray !== undefined) {
+    const name = content.factions[stray as FactionId]?.name;
+    throw new MatchError('badStart', name ? `${name} has a player now` : 'Choose which powers the computer plays', 409);
+  }
+  const computers = free.filter((id) => asked.includes(id));
   let state = createGame(
     {
       seed,
@@ -254,7 +262,7 @@ export function lobbyInfo(match: Match, content: Content): LobbyInfo {
   return {
     code: match.code,
     started: match.state !== null,
-    full: match.seats.length >= seatLimit(match, content),
+    full: isFull(match, content),
     settings: match.settings,
     players: match.seats.map((s) => ({ name: s.name, faction: s.faction })),
   };

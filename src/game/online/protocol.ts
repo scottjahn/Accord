@@ -2,7 +2,7 @@
 import type { Command, Difficulty, EmpireId, GameState, TurnEvent } from '../../sim';
 
 /** Bumped when these messages change shape. */
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
 
 export const MAX_NAME = 24;
 /** The most turns one "keep going" may run. */
@@ -22,8 +22,6 @@ export interface Hello {
 export interface MatchSettings {
   preset: string;
   difficulty: Difficulty;
-  /** How many computer empires join the players. */
-  aiOpponents: number;
 }
 
 export interface CreateRequest extends MatchSettings {
@@ -35,6 +33,11 @@ export interface CreateRequest extends MatchSettings {
 export interface JoinRequest {
   name: string;
   faction: string;
+}
+
+/** The host starting the game, with the powers no player took that the computer plays. The rest sit out. */
+export interface StartRequest {
+  computers: string[];
 }
 
 /** The private key to a seat. Whoever holds it plays that empire. */

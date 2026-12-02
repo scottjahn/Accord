@@ -98,7 +98,6 @@ function Menu({
   onClose: () => void;
 }) {
   const presets = Object.values(content.galaxyPresets).sort((a, b) => a.systems - b.systems);
-  const most = sortedKeys(content.factions).length - 2;
   const [seats, setSeats] = useState(() => listSeats());
   const [status, setStatus] = useState<Record<string, string>>({});
   const [forgetting, setForgetting] = useState<string | null>(null);
@@ -106,7 +105,6 @@ function Menu({
   const [faction, setFaction] = useState<string>(sortedKeys(content.factions)[0]);
   const [preset, setPreset] = useState(presets[0].id);
   const [difficulty, setDifficulty] = useState<Difficulty>('normal');
-  const [aiOpponents, setAiOpponents] = useState(1);
   const [createKey, setCreateKey] = useState('');
   const [code, setCode] = useState('');
   const [link, setLink] = useState('');
@@ -130,7 +128,7 @@ function Menu({
     e.preventDefault();
     setError(null);
     try {
-      onOpen(await api.create({ name, faction, preset, difficulty, aiOpponents, createKey }));
+      onOpen(await api.create({ name, faction, preset, difficulty, createKey }));
     } catch (failure) {
       setError(message(failure));
     }
@@ -147,7 +145,10 @@ function Menu({
     <main className="setup">
       <header className="setup-head">
         <h1>Play online</h1>
-        <p>Each player plans their own turn; it is played when everyone has ended theirs.</p>
+        <p>
+          Up to {sortedKeys(content.factions).length} players, one power each. Everyone plans their own turn; it is played when all have ended
+          theirs.
+        </p>
       </header>
 
       {error && (
@@ -227,16 +228,6 @@ function Menu({
               {presets.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.id[0].toUpperCase() + p.id.slice(1)} ({p.systems} systems)
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="field">
-            <span>Computer powers</span>
-            <select value={aiOpponents} onChange={(e) => setAiOpponents(Number(e.target.value))}>
-              {Array.from({ length: most + 1 }, (_, n) => (
-                <option key={n} value={n}>
-                  {n}
                 </option>
               ))}
             </select>
@@ -356,6 +347,8 @@ function OnlineGame({ content, api, hello, seat, onLeave }: { content: Content; 
   const [session, setSession] = useState<OnlineSession | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** Powers without a player that the host has chosen to leave out rather than give to the computer. */
+  const [sitOut, setSitOut] = useState<string[]>([]);
   const current = useRef<OnlineSession | null>(null);
 
   const accept = useCallback(
@@ -401,6 +394,9 @@ function OnlineGame({ content, api, hello, seat, onLeave }: { content: Content; 
     ? () => void enableNotifications(api, seat, hello.pushKey).then((problem) => setNotice(problem ?? 'Notifications are on.'))
     : undefined;
 
+  const free = view ? sortedKeys(content.factions).filter((id) => !view.players.some((p) => p.faction === id)) : [];
+  const computers = free.filter((id) => !sitOut.includes(id));
+
   if (session) {
     return (
       <GameScreen
@@ -439,7 +435,37 @@ function OnlineGame({ content, api, hello, seat, onLeave }: { content: Content; 
               </li>
             ))}
           </ul>
-          <CopyLine label="Invite link, to send to the other player" text={inviteLink(location.href, seat.code)} />
+          {free.length > 0 && (
+            <fieldset>
+              <legend>Powers without a player</legend>
+              {view.host ? (
+                <p className="muted">More players can join until you start. Then the computer plays the ticked powers; the rest are left out.</p>
+              ) : (
+                <p className="muted">More players can join until the host starts the game.</p>
+              )}
+              {view.host && (
+                <ul className="building-list" aria-label="Powers without a player">
+                  {free.map((id) => (
+                    <li key={id}>
+                      <label className="building-info">
+                        <span>
+                          <input
+                            type="checkbox"
+                            aria-label={`Computer plays ${content.factions[id].name}`}
+                            checked={!sitOut.includes(id)}
+                            onChange={(e) => setSitOut((out) => (e.target.checked ? out.filter((x) => x !== id) : [...out, id]))}
+                          />{' '}
+                          <span className="dot" style={{ background: content.factions[id].color }} /> {content.factions[id].name}
+                        </span>
+                        <span className="muted">{sitOut.includes(id) ? 'Left out' : 'Computer'}</span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </fieldset>
+          )}
+          <CopyLine label="Invite link, to send to the other players" text={inviteLink(location.href, seat.code)} />
           <CopyLine label="Your private link, to carry on from another device. Do not share it." text={seatLink(location.href, seat)} />
           {notice && <p className="muted">{notice}</p>}
           <div className="setup-actions">
@@ -454,9 +480,13 @@ function OnlineGame({ content, api, hello, seat, onLeave }: { content: Content; 
                 className="btn primary"
                 disabled={view.players.length < 2}
                 title={view.players.length < 2 ? 'Wait for someone to join first' : undefined}
-                onClick={() => void api.start(seat).then(accept, (e) => setError(message(e)))}
+                onClick={() => void api.start(seat, { computers }).then(accept, (e) => setError(message(e)))}
               >
-                Start game
+                {view.players.length < 2
+                  ? 'Start game'
+                  : computers.length > 0
+                  ? `Start with ${view.players.length} players and ${computers.length} computer${computers.length === 1 ? '' : 's'}`
+                  : `Start with ${view.players.length} players`}
               </button>
             )}
           </div>

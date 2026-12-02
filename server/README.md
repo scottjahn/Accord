@@ -5,8 +5,9 @@ One container that serves the game and holds online games. Players open its addr
 
 ## How a game goes
 
-- One player makes a game, picks a power, and sends the **invite link** (or the six-character code) to the other.
-- The other joins and picks a power; the host presses **Start game**.
+- One player makes a game, picks a power, and sends the **invite link** (or the six-character code) to the others.
+- Each joins and picks a power; every power can have a player. When everyone expected is in, the host ticks which of
+  the powers left over the computer should play (the rest are left out of the game) and starts it.
 - Everyone plans their turn at the same time and presses **End turn**. When all have, the turn is played and each
   player is sent only what their empire can see.
 - **Keep going** ends up to 10 turns automatically, stopping as soon as something needs that player.

@@ -3,7 +3,7 @@ import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto
 import { createReadStream, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { extname, join, resolve, sep } from 'node:path';
-import { PROTOCOL, type CreateRequest, type Hello, type JoinRequest, type OrdersRequest, type PushTarget, type SeatGrant } from '../game/online/protocol';
+import { PROTOCOL, type CreateRequest, type Hello, type JoinRequest, type OrdersRequest, type PushTarget, type SeatGrant, type StartRequest } from '../game/online/protocol';
 import type { Content } from '../sim';
 import { createMatch, joinMatch, lobbyInfo, MatchError, startMatch, submitOrders, viewFor, type Match } from './match';
 import { isPushEndpoint, sendPush } from './push';
@@ -202,8 +202,8 @@ export function createApp(options: AppOptions): Server {
 
     const seat = seatOf(request, match);
     if (action === 'start' && method === 'POST') {
-      await readJson(request);
-      startMatch(match, content, seat, randomInt(1_000_000));
+      const body = await readJson<StartRequest>(request);
+      startMatch(match, content, seat, randomInt(1_000_000), body);
       store.save(match);
       notify(match, match.seats.map((_, i) => i).filter((i) => i !== seat));
       return send(response, 200, viewFor(match, content, seat));

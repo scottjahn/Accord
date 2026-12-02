@@ -38,6 +38,8 @@ export class Store {
       try {
         const match = JSON.parse(readFileSync(join(this.folder, name), 'utf8')) as Match;
         if (match.format !== 1 || !CODE_PATTERN.test(match.code)) throw new Error('not a match file');
+        // Games made before the computer's powers were chosen at the start carried a count here.
+        match.settings = { preset: match.settings.preset, difficulty: match.settings.difficulty };
         if (match.state) {
           // An update may have changed the shape of a game: bring it up to date like any save.
           const loaded = deserialize(JSON.stringify(match.state));

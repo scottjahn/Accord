@@ -11,7 +11,7 @@ In the game, press **H** for how to play and the keyboard shortcuts.
 
 ## Play online
 
-Two or more people can play against each other, a turn at a time, through a small server you host: see
+Two to five people can play against each other, with the computer taking any powers left over, a turn at a time, through a small server you host: see
 `server/README.md`. The static site stays single player.
 
 ## Host it yourself

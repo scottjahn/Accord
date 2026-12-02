@@ -79,9 +79,9 @@ describe('an online session', () => {
 
   /** A started game with a session for each of its two players. */
   async function game() {
-    const ann = await api.create({ name: 'Ann', faction: 'alpha', preset: 'tiny', difficulty: 'normal', aiOpponents: 0 });
+    const ann = await api.create({ name: 'Ann', faction: 'alpha', preset: 'tiny', difficulty: 'normal' });
     const bo = await api.join(ann.code, { name: 'Bo', faction: 'beta' });
-    await api.start(ann);
+    await api.start(ann, { computers: [] });
     const open = async (seat: SeatGrant) => createOnlineSession(content, api, seat, (await api.view(seat))!);
     return { ann: await open(ann), bo: await open(bo), open, seats: { ann, bo } };
   }

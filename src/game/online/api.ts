@@ -9,6 +9,7 @@ import {
   type MatchView,
   type OrdersRequest,
   type SeatGrant,
+  type StartRequest,
 } from './protocol';
 
 /** A refusal from the server, or 'offline' if it could not be reached. */
@@ -36,7 +37,7 @@ export interface Api {
   join(code: string, request: JoinRequest): Promise<SeatGrant>;
   /** Null if nothing has changed since `since`. */
   view(seat: SeatGrant, since?: number): Promise<MatchView | null>;
-  start(seat: SeatGrant): Promise<MatchView>;
+  start(seat: SeatGrant, request: StartRequest): Promise<MatchView>;
   orders(seat: SeatGrant, request: OrdersRequest, keepalive?: boolean): Promise<MatchView>;
   push(seat: SeatGrant, endpoint: string, on: boolean): Promise<void>;
 }
@@ -80,7 +81,7 @@ export function createApi(send: typeof fetch = (input, init) => fetch(input, ini
     lobby: async (code) => (await call<LobbyInfo>('GET', game(code)))!,
     join: async (code, request) => (await call<SeatGrant>('POST', `${game(code)}/join`, { body: request }))!,
     view: (seat, since) => call<MatchView>('GET', `${game(seat.code)}${since === undefined ? '' : `?since=${since}`}`, { seat }),
-    start: async (seat) => (await call<MatchView>('POST', `${game(seat.code)}/start`, { seat, body: {} }))!,
+    start: async (seat, request) => (await call<MatchView>('POST', `${game(seat.code)}/start`, { seat, body: request }))!,
     orders: async (seat, request, keepalive) => (await call<MatchView>('PUT', `${game(seat.code)}/orders`, { seat, body: request, keepalive }))!,
     push: async (seat, endpoint, on) => {
       await call(on ? 'PUT' : 'DELETE', `${game(seat.code)}/push`, { seat, body: { endpoint } });
