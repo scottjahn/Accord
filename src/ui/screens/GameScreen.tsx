@@ -24,6 +24,7 @@ import { BattlePrompt } from '../battle/BattlePrompt';
 import { BattleScreen } from '../battle/BattleScreen';
 import { FleetPanel } from '../fleet/FleetPanel';
 import { HelpScreen } from '../help/HelpScreen';
+import { OnlineBar } from '../online/OnlineBar';
 import { hotkeyAction } from '../hotkeys';
 import { EventLog } from '../hud/EventLog';
 import { TopBar } from '../hud/TopBar';
@@ -41,6 +42,9 @@ import { ReportScreen } from '../war/ReportScreen';
 interface Props {
   session: GameSession;
   onQuit: () => void;
+  /** Multiplayer only: asks for "your move" notifications. */
+  onNotify?: () => void;
+  notice?: string | null;
 }
 
 type Selection = { kind: 'system'; id: SystemId } | { kind: 'fleet'; id: FleetId } | null;
@@ -75,8 +79,8 @@ function downloadText(name: string, text: string): void {
   URL.revokeObjectURL(url);
 }
 
-export function GameScreen({ session, onQuit }: Props) {
-  const { state, player, lastEvents, turnsPlayed, lastError, battles } = useSession(session);
+export function GameScreen({ session, onQuit, onNotify, notice }: Props) {
+  const { state, player, lastEvents, turnsPlayed, lastError, battles, online } = useSession(session);
   const { content } = session;
   /** The battle the player chose to fight, while its screen is open. */
   const [fighting, setFighting] = useState<BattleSetup | null>(null);
@@ -120,7 +124,7 @@ export function GameScreen({ session, onQuit }: Props) {
   };
   /** Ends the turn, first asking if the player means to leave things idle. */
   const requestEndTurn = (how: 'turn' | 'skip' = 'turn') => {
-    if (over) return;
+    if (over || online?.waiting) return;
     if (waiting.length > 0 && !skipIdleWarning) setConfirmEnd(how);
     else endTurn(how);
   };
@@ -179,7 +183,8 @@ export function GameScreen({ session, onQuit }: Props) {
     else if (action === 'skipAhead') requestEndTurn('skip');
     else if (action === 'nextIdle') selectNextIdle();
     else if (action === 'move') setMoveMode(ownFleet !== undefined);
-    else setScreen(action);
+    // The server keeps online games; there is nothing to save here.
+    else if (action !== 'save' || !online) setScreen(action);
   };
   useEffect(() => {
     const listener = (e: KeyboardEvent) => onKey.current(e);
@@ -232,7 +237,19 @@ export function GameScreen({ session, onQuit }: Props) {
         over={over}
         onSave={() => setScreen('save')}
         onQuit={onQuit}
-      />
+        online={online ? { waiting: online.waiting } : undefined}
+      >
+        {online && (
+          <OnlineBar
+            content={content}
+            online={online}
+            over={over}
+            onTakeBack={() => session.takeBack?.()}
+            onNotify={onNotify}
+            notice={notice}
+          />
+        )}
+      </TopBar>
       <div className="game-body">
         <section className="map-area" aria-label="Galaxy map">
           <GalaxyMap
@@ -322,7 +339,7 @@ export function GameScreen({ session, onQuit }: Props) {
                 Go back
               </button>
               <button type="button" className="btn" onClick={() => endTurn(confirmEnd)}>
-                {confirmEnd === 'skip' ? 'Skip ahead anyway' : 'End turn anyway'}
+                {confirmEnd === 'turn' ? 'End turn anyway' : online ? 'Keep going anyway' : 'Skip ahead anyway'}
               </button>
             </div>
           </div>

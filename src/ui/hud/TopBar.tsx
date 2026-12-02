@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { creditIncome, empireSupport, eraOf, fleetsOf, type Content, type EmpireId, type GameState } from '../../sim';
 import { SKIP_LIMIT } from '../../game/skip';
 import { lineValue, signed } from '../format';
@@ -23,9 +24,13 @@ interface Props {
   over: boolean;
   onSave: () => void;
   onQuit: () => void;
+  /** Set in a multiplayer game. */
+  online?: { waiting: boolean };
+  /** A further row under the bar. */
+  children?: ReactNode;
 }
 
-export function TopBar({ state, content, player, onEndTurn, onSkipAhead, onHelp, onResearch, onEmpires, onIntel, onSystems, onEmpire, offers, wars, over, onSave, onQuit }: Props) {
+export function TopBar({ state, content, player, onEndTurn, onSkipAhead, onHelp, onResearch, onEmpires, onIntel, onSystems, onEmpire, offers, wars, over, onSave, onQuit, online, children }: Props) {
   const empire = state.empires[player];
   const faction = content.factions[empire.faction];
   const support = empireSupport(state, player, content);
@@ -72,15 +77,17 @@ export function TopBar({ state, content, player, onEndTurn, onSkipAhead, onHelp,
         </div>
       </dl>
       <div className="topbar-actions">
-        <button type="button" className="btn" onClick={onQuit} aria-label="Main menu" title="Back to the main menu; the game is saved">
+        <button type="button" className="btn" onClick={onQuit} aria-label="Main menu" title={online ? 'Back to your online games' : 'Back to the main menu; the game is saved'}>
           Menu
         </button>
         <button type="button" className="btn" onClick={onHelp} aria-label="Help" title="How to play and keyboard shortcuts (H)">
           ?
         </button>
-        <button type="button" className="btn" onClick={onSave} title="Save to a slot or download a file (G)">
-          Save
-        </button>
+        {!online && (
+          <button type="button" className="btn" onClick={onSave} title="Save to a slot or download a file (G)">
+            Save
+          </button>
+        )}
         <button type="button" className="btn" onClick={onEmpire} title="Every colony and fleet you own (O)">
           Empire
         </button>
@@ -100,15 +107,22 @@ export function TopBar({ state, content, player, onEndTurn, onSkipAhead, onHelp,
           type="button"
           className="btn"
           onClick={onSkipAhead}
-          disabled={over}
+          disabled={over || online?.waiting}
           title={over ? 'The game is over' : `End up to ${SKIP_LIMIT} turns, stopping as soon as something needs you (Shift + Enter)`}
         >
-          Skip ahead
+          {online ? 'Keep going' : 'Skip ahead'}
         </button>
-        <button type="button" className="btn primary" onClick={onEndTurn} disabled={over} title={over ? 'The game is over' : 'End the turn (Enter)'}>
+        <button
+          type="button"
+          className="btn primary"
+          onClick={onEndTurn}
+          disabled={over || online?.waiting}
+          title={over ? 'The game is over' : online?.waiting ? 'Your turn has ended' : 'End the turn (Enter)'}
+        >
           End turn
         </button>
       </div>
+      {children}
     </header>
   );
 }

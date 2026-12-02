@@ -39,6 +39,7 @@ Read `DESIGN.md` for the game design and milestone list.
 - **A player's battles wait on the player.** `battlesAhead` lists the turn's battles once fleets have moved; the session holds the turn (`snapshot.battles`) until `decideBattle` gets 'auto' or a fought result for each, then passes the results to `processTurn` as `commandedBattles`. A commanded result can only lower hulls and is ignored if it does not match the units in the sector. AI-only battles always auto-resolve.
 - **Commanded battles are a sim module too.** `src/sim/tactical.ts` runs them in fixed ticks with seeded rolls and `shotDamage`. Weapons (beam, bolt, homing) and each hull's loadout are data in `rules.combat.tactical`; a hit is an auto-resolved hit times the weapon's `damagePercent`, shared among the unit's weapons, and the fixture gives every ship one laser so rule tests hit exactly as an auto-resolved round. Ships steer by velocity, circling targets and jinking on seeded rolls; wreckage is drawn only, in the renderer. A `TacticalBattle` is stepped in place for speed (the one exception to not mutating inputs); it is plain JSON and never part of `GameState`. Its numbers live in `rules.combat.tactical`. The canvas drawing is in `src/ui/battle/battleRenderer.ts`, and `#battle` in the address (or Practice battle on the main menu) opens a practice battle outside any game.
 - **Multiplayer never sends the real state.** A player plans on `clientStateFor`, and their orders come back as a list that `resolveOrders` (`src/game/orders.ts`) replays: shape-checked by `parseCommand`, legal both on what they saw and on the real state, with ids made while planning translated. Turn events go out through `eventsFor`. A new command needs its fields listed in `src/sim/commandShape.ts`, and one that creates ids must take them from `nextId`. Tests are in `tests/multiplayer.test.ts`.
+- **The multiplayer server is `src/server/`.** `match.ts` holds the rules of turn-taking and touches no network, disk or clock; `app.ts` is HTTP, `store.ts` writes each match to a file after every change, `push.ts` sends body-less web push. The browser plays through `createOnlineSession` (`src/game/online/`), which has the same `GameSession` face as single player, and polls; screens ask `snapshot.online` rather than assuming one player. Messages are typed in `protocol.ts`. Matches outlive deploys, so a change to `Match` must still load old files. Never put a real host name in the repo: the page talks to whatever served it.
 - **Agents return only legal commands.** `playTurn` throws on an illegal one. Check with `validateCommand` against a working copy, as `baselineAgent` does.
 - **What stops Skip Ahead is decided in `src/game/skip.ts`.** `turnNeedsPlayer` is the one place that says which events and idle items need the player; `session.skipAhead` publishes one snapshot for the whole stretch. A new event type that needs no decision goes in its `ROUTINE` list.
 - **Hotkeys are data in `src/ui/hotkeys.ts`.** `hotkeyAction` is pure and tested; the help page lists `HOTKEYS`, so a new key is added there and nowhere else. Keys do nothing while a window is open, except Escape.
@@ -50,6 +51,7 @@ Read `DESIGN.md` for the game design and milestone list.
 
 - `npm run dev` — Vite dev server at http://localhost:5173
 - `npm run build` — typecheck and build the static site into `dist/`
+- `npm run build:server`, then `npm run serve` — the multiplayer server on port 8080, serving `dist/` (`npm run server` runs it from source beside `npm run dev`)
 - `npm test` — run all Vitest tests (about a minute)
 - `npm run test:long` — the 20-game conquest exit test (several minutes)
 - `npm run typecheck` — `tsc --noEmit`
@@ -64,5 +66,6 @@ Read `DESIGN.md` for the game design and milestone list.
 - `src/ai/` — AI players: `standardAgent.ts` runs the strategic, operational and tactical layers; `baselineAgent.ts` is the reference opponent
 - `src/game/` — client logic with no React: the session store, turn orchestration, autosave
 - `src/ui/` — React screens, plus the PixiJS galaxy map in `ui/map/`
+- `src/server/` — multiplayer server; its Dockerfile and notes are in `server/`
 - `src/runner/` — headless runner
 - `tests/` — Vitest tests; `golden.test.ts` pins a seeded replay, `soak.test.ts` is the milestone 1 exit test, `ui/humanTurn.test.tsx` is the milestone 2 exit test (UI tests run in jsdom with the map stubbed)

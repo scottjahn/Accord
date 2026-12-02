@@ -289,6 +289,14 @@ legend,
   font-size: 16px;
   font-weight: 600;
 }
+.online-bar {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
 .topbar-actions {
   display: flex;
   gap: 6px;

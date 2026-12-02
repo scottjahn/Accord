@@ -9,9 +9,14 @@ A turn-based space 4X that runs in the browser. The design is in `DESIGN.md`; th
 
 In the game, press **H** for how to play and the keyboard shortcuts.
 
+## Play online
+
+Two or more people can play against each other, a turn at a time, through a small server you host: see
+`server/README.md`. The static site stays single player.
+
 ## Host it yourself
 
-The game is a static site: there is no server to run and nothing to configure. Asset paths are relative, so it works from a domain root, a sub-folder or a file share.
+For single player the game is a static site: there is no server to run and nothing to configure. Asset paths are relative, so it works from a domain root, a sub-folder or a file share.
 
 1. Build it:
 
@@ -45,7 +50,7 @@ The game is a static site: there is no server to run and nothing to configure. A
 
 - **Saves stay in the browser.** The autosave and the three save slots are kept per browser and per address, so a game saved at `http://server:8080` is not visible at another address or on another device. Use **Save → Download save file** to move a game, and **Load save file** on the main menu to bring it in.
 - **It must be served over http or https.** Opening `dist/index.html` directly from disk does not work, because browsers will not load the game's script modules from a `file://` address.
-- **No accounts and no network calls.** Once the page has loaded, the game plays without a connection.
+- **No accounts.** Once the page has loaded, single player needs no connection.
 
 ## Develop
 

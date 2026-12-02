@@ -20,6 +20,7 @@ import {
   type BattleSetup,
   type TacticalOptions,
 } from '../sim';
+import type { PlayerInfo } from './online/protocol';
 import { idleKeys, turnNeedsPlayer } from './skip';
 import { prepareTurn } from './turn';
 
@@ -50,6 +51,20 @@ export interface SessionSnapshot {
    * battles their ships are in. The turn resolves once every one is decided.
    */
   battles: PendingBattles | null;
+  /** Set in a multiplayer game; absent in single player. */
+  online?: OnlineStatus;
+}
+
+export interface OnlineStatus {
+  /** True once this player has ended the turn and until it is played. */
+  waiting: boolean;
+  /** Turns left of "keep going", or 0. */
+  autoTurns: number;
+  players: PlayerInfo[];
+  /** Why some of the last orders were not carried out. */
+  rejected: string[];
+  /** Why the server could not be reached or refused, if it did. */
+  problem: string | null;
 }
 
 export interface PendingBattles {
@@ -61,7 +76,7 @@ export interface PendingBattles {
   decided: Record<string, BattleOutcome | 'auto'>;
 }
 
-/** A single-player game in progress. Holds the state and is the only thing that changes it. */
+/** A game in progress. Holds the state and is the only thing that changes it. */
 export interface GameSession {
   readonly content: Content;
   getSnapshot(): SessionSnapshot;
@@ -84,6 +99,8 @@ export interface GameSession {
   skipAhead(maxTurns: number): number;
   exportSave(): string;
   importSave(json: string): Result<void, SaveError>;
+  /** Multiplayer only: takes back an ended turn. */
+  takeBack?(): void;
 }
 
 /** The first human-controlled empire, or null in an all-AI game. */

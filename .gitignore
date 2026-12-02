@@ -4,3 +4,6 @@ coverage/
 saves/
 *.log
 reports/*.json
+/dist-server/
+# The multiplayer server keeps its games and keys here when run from this folder.
+/data/

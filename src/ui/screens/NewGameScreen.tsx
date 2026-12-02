@@ -12,11 +12,13 @@ interface Props {
   onStart: (state: GameState) => void;
   /** Opens a practice battle outside any game. */
   onPractice?: () => void;
+  /** Opens multiplayer; absent unless a multiplayer server served the page. */
+  onOnline?: () => void;
 }
 
 const randomSeed = () => Math.floor(Math.random() * 1_000_000);
 
-export function NewGameScreen({ content, saved, onStart, onPractice }: Props) {
+export function NewGameScreen({ content, saved, onStart, onPractice, onOnline }: Props) {
   const factions = sortedKeys(content.factions);
   const presets = Object.values(content.galaxyPresets).sort((a, b) => a.systems - b.systems);
 
@@ -70,6 +72,18 @@ export function NewGameScreen({ content, saved, onStart, onPractice }: Props) {
         <h1>Accord of Stars</h1>
         <p>Union or conquest. Choose a power and take your first turn.</p>
       </header>
+
+      {onOnline && (
+        <section className="card setup-continue">
+          <div>
+            <h2>Play online</h2>
+            <p className="muted">Against another person, a turn at a time.</p>
+          </div>
+          <button type="button" className="btn primary" onClick={onOnline}>
+            Play online
+          </button>
+        </section>
+      )}
 
       {saved && (
         <section className="card setup-continue">

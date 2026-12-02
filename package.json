@@ -7,6 +7,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:server": "vite build --ssr src/server/main.ts --outDir dist-server",
+    "serve": "node dist-server/main.js",
+    "server": "tsx src/server/main.ts",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
